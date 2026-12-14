@@ -1,0 +1,66 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Addon version
+      description: Shown in the settings window and in the Auction House title.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: language
+    attributes:
+      label: Game language
+      placeholder: English
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Auction House
+        2. Select the Collections tab
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: errors
+    attributes:
+      label: Error message
+      description: Paste the full Lua error if there is one. To show errors in game, type /console scriptErrors 1
+      render: text
+  - type: textarea
+    id: addons
+    attributes:
+      label: Other addons
+      description: List the addons that change the Auction House or the interface, such as Auctionator or ElvUI.
+  - type: dropdown
+    id: alone
+    attributes:
+      label: Does it happen with only this addon enabled
+      options:
+        - "Yes"
+        - "No"
+        - I have not tried
+    validations:
+      required: true
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
