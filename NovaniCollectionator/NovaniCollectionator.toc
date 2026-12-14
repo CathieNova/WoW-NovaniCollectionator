@@ -1,0 +1,57 @@
+## Interface: 16001
+## Title: Novani Collectionator
+## Notes: An Auction House tab listing the recipes, pets, mounts and transmog appearances your character has not learned.
+## Author: Novani
+## Version: 1.0.0
+## SavedVariables: NovaniCollectionatorDB
+## SavedVariablesPerCharacter: NovaniCollectionatorCharDB
+## Category: Auctions
+## Category-enUS: Auctions
+## Category-deDE: Auktionen
+## Category-esES: Subastas
+## Category-esMX: Subastas
+## Category-frFR: Ventes
+## Category-itIT: Aste
+## Category-koKR: 경매
+## Category-ptBR: Leilões
+## Category-ruRU: Лоты
+## Category-zhCN: 拍卖
+## Category-zhTW: 拍賣
+## IconTexture: Interface\AddOns\NovaniCollectionator\Media\logo
+## AddonCompartmentFunc: NovaniCollectionator_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: NovaniCollectionator_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: NovaniCollectionator_OnAddonCompartmentLeave
+## X-Edition: Forever
+
+Toolkit\Registry.lua
+Toolkit\Config.lua
+Toolkit\Events.lua
+Toolkit\Format.lua
+Toolkit\Database.lua
+Toolkit\Skin.lua
+Toolkit\Theme.lua
+Toolkit\Animation.lua
+Toolkit\Interface.lua
+Toolkit\Dropdown.lua
+Toolkit\Kit.lua
+Toolkit\Scroll.lua
+Toolkit\Table.lua
+Toolkit\SettingsPage.lua
+Toolkit\SettingsPanel.lua
+Toolkit\Minimap.lua
+Toolkit\Commands.lua
+
+Core\Init.lua
+
+Data\RecipeData.lua
+Data\Scanner.lua
+Data\Character.lua
+Data\Collections.lua
+Data\Listings.lua
+Data\Purchase.lua
+
+UI\Page.lua
+UI\AuctionTab.lua
+UI\Settings.lua
+
+Core\Main.lua
