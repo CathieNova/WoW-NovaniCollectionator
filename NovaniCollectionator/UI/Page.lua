@@ -334,6 +334,8 @@ local function selectCategory(value)
     syncFilters()
     showMaxPrice()
     list:ScrollTo(1)
+    -- stop the old tab's scan when switching tab
+    if not ns.Scanner.Covers(value) then ns.Scanner.Cancel() end
     freshen()
     refresh(true)
 end

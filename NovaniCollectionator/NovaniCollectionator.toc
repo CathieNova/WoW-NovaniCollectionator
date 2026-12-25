@@ -2,7 +2,7 @@
 ## Title: Novani Collectionator
 ## Notes: An Auction House tab listing the recipes, pets, mounts and transmog appearances your character has not learned.
 ## Author: CathieNova
-## Version: 1.0.1
+## Version: 1.0.2
 ## OptionalDeps: ElvUI, EllesmereUI, NovaniAuctionator
 ## SavedVariables: NovaniCollectionatorDB
 ## SavedVariablesPerCharacter: NovaniCollectionatorCharDB

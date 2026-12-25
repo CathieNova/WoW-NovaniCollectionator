@@ -314,7 +314,8 @@ function Collections.IsUsable(entry, level)
         for _, line in ipairs(lines) do
             if isRed(line.leftColor) then usable = false end
         end
-        if #lines < 2 then return usable end
+        -- only a pass is remembered, the tooltip may still be filling in
+        if not usable or #lines < 2 then return usable end
         entry.usable = usable
     end
     return entry.usable
