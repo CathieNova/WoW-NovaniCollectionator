@@ -2,14 +2,40 @@ local _, ns = ...
 local Toolkit = ns.Toolkit
 
 Toolkit.Define("Scroll", function(lib)
-    local T, Skin, Kit = lib.Theme, lib.Skin, lib.Kit
+    local T, Kit = lib.Theme, lib.Kit
 
     local WHEEL_STEP = 48
     local BAR_WIDTH = 10
     local MIN_THUMB = 28
 
-    -- Value 0 is the top
+    local function gameScrollBar(parent)
+        local bar = CreateFrame("EventFrame", nil, parent, "MinimalScrollBar")
+        local limit, syncing = 0, false
+        function bar:SetMinMaxValues(_, maxValue) limit = math.max(0, maxValue) end
+        function bar:SetThumbSize(visible, total)
+            if total <= 0 then return end
+            syncing = true
+            self:Init(math.min(1, visible / total), limit > 0 and math.min(1, WHEEL_STEP / limit) or 0)
+            syncing = false
+        end
+        function bar:SetValue(value)
+            syncing = true
+            self:SetScrollPercentage(limit > 0 and value / limit or 0, true)
+            syncing = false
+        end
+        bar:RegisterCallback("OnScroll", function(_, percentage)
+            if not syncing and bar.onChanged then bar.onChanged(percentage * limit) end
+        end, bar)
+        bar:HookScript("OnSizeChanged", function(self) if self.refit then self.refit() end end)
+        return bar
+    end
+
     function Kit.ScrollBar(parent)
+        if lib.Skin.Native() then
+            local bar = gameScrollBar(parent)
+            lib.Skin.ScrollBar(bar)
+            return bar
+        end
         local bar = CreateFrame("Frame", nil, parent)
         bar:SetWidth(BAR_WIDTH)
         bar:EnableMouse(true)
@@ -22,8 +48,7 @@ Toolkit.Define("Scroll", function(lib)
 
         function bar:Style()
             local p = T.Palette()
-            local C = Skin.C
-            self.track:SetColorTexture(C.bronzeD[1], C.bronzeD[2], C.bronzeD[3], 0.35)
+            self.track:SetColorTexture(p.track[1], p.track[2], p.track[3], 0.7)
             local alpha = (self.hovered or self.dragging) and 0.95 or 0.65
             self.thumb:SetColorTexture(p.accent[1], p.accent[2], p.accent[3], alpha)
         end
@@ -78,7 +103,6 @@ Toolkit.Define("Scroll", function(lib)
             local fraction = self.maxValue > 0 and self.value / self.maxValue or 0
             local thumbTop = fraction * travel()
             local offset = cursorOffset()
-            -- Clicking the track centres the thumb there
             self.grab = (offset >= thumbTop and offset <= thumbTop + self.thumbHeight)
                 and offset - thumbTop or self.thumbHeight / 2
             self.dragging = true
@@ -102,7 +126,6 @@ Toolkit.Define("Scroll", function(lib)
         return bar
     end
 
-    -- The bar sits 16px outside the frame
     function Kit.Scroller(parent, onScroll)
         local scroller = { value = 0, barShown = false }
         local frame = CreateFrame("ScrollFrame", nil, parent)
@@ -119,7 +142,7 @@ Toolkit.Define("Scroll", function(lib)
 
         local function range()
             local limit = frame:GetVerticalScrollRange() or 0
-            -- GetVerticalScrollRange lags behind
+            -- GetVerticalScrollRange lags
             local contentHeight, frameHeight = content:GetHeight(), frame:GetHeight()
             if contentHeight and frameHeight and frameHeight > 0 then
                 limit = math.min(limit, math.max(0, contentHeight - frameHeight))
@@ -164,7 +187,7 @@ Toolkit.Define("Scroll", function(lib)
         end
         bar.refit = measure
 
-        -- Sizes settle a frame late
+        -- size isn't final yet
         function scroller:Update()
             measure()
             C_Timer.After(0, measure)

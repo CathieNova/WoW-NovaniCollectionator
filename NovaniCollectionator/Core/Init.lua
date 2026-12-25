@@ -2,7 +2,7 @@ local addonName, ns = ...
 
 local lib = ns.Toolkit.New(addonName, {
     title = "Novani Collectionator",
-    savedVariable = "NovaniCollectionatorDB",
+    savedVariable = "NovaniCollectionatorCharDB",
 })
 ns.lib = lib
 
@@ -12,13 +12,13 @@ ns.CATEGORIES = {
     { value = "recipe", text = "Recipes" },
     { value = "pet", text = "Pets" },
     { value = "mount", text = "Mounts" },
+    { value = "toy", text = "Toys" },
     { value = "transmog", text = "Transmog" },
 }
 
 ns.DEFAULTS = {
     category = "recipe",
     sort = { key = "price", descending = false },
-    scans = {}, -- by realm and house
     filters = {
         learnableOnly = false,
         usableOnly = false,

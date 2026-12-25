@@ -61,7 +61,6 @@ Toolkit.Define("SettingsPage", function(lib)
             self:Change()
         end)
         T.Check(check)
-        -- Label is clickable
         check:SetHitRectInsets(0, -math.ceil((check.text:GetStringWidth() or 0) + 6), 0, 0)
         if tip then UI.Tooltip(check, text, tip, "ANCHOR_TOPLEFT") end
         self.controls[#self.controls + 1] = function() check:SetChecked(get()) end

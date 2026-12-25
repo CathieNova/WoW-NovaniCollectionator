@@ -33,9 +33,7 @@ Toolkit.Define("Dropdown", function(lib)
         menu:SetClampedToScreen(true)
         menu:EnableMouse(true)
         menu:Hide()
-        menu.box = T.MakeBox(menu, -6)
-        local p = T.Palette()
-        menu.box.set({ p.panel[1], p.panel[2], p.panel[3], 1 }, p.border)
+        Skin.Menu(menu)
         menu:SetScript("OnHide", function()
             if catcher then catcher:Hide() end
             openOwner = nil
@@ -134,10 +132,17 @@ Toolkit.Define("Dropdown", function(lib)
             row:SetPoint("RIGHT", menu, "RIGHT", -4, 0)
             row.label:SetText(entry.text)
 
-            row.check:SetShown(opts.getValue() == entry.value)
+            local ticked
+            if opts.toggle then ticked = opts.isChecked(entry.value) else ticked = opts.getValue() == entry.value end
+            row.check:SetShown(ticked)
             row.check:SetVertexColor(accent[1], accent[2], accent[3])
 
             row:SetScript("OnClick", function()
+                if opts.toggle then
+                    opts.toggle(entry.value)
+                    renderMenu(dropdown)
+                    return
+                end
                 opts.setValue(entry.value)
                 dropdown:Sync()
                 closeMenu()
@@ -157,7 +162,6 @@ Toolkit.Define("Dropdown", function(lib)
         local width = math.min(MAX_MENU_WIDTH,
             math.max(dropdown:GetWidth(), 110, menu.textWidth + margins))
         menu:SetSize(math.ceil(width), visible * ROW_HEIGHT + 8)
-        menu.box.snap()
 
         local scrolls = #entries > visible
         menu.track:SetShown(scrolls)
@@ -197,12 +201,45 @@ Toolkit.Define("Dropdown", function(lib)
     end
 
     -- opts: options(), getValue(), setValue(value)
+    local function gameDropdown(parent, width, opts)
+        local dropdown = CreateFrame("DropdownButton", nil, parent, "WowStyle1FilterDropdownTemplate")
+        dropdown.resizeToText = false
+        dropdown:SetWidth(width)
+        dropdown:SetupMenu(function(_, root)
+            if opts.generate then return opts.generate(root) end
+            root:SetScrollMode(ROW_HEIGHT * MAX_ROWS)
+            if opts.title then root:CreateTitle(opts.title) end
+            for _, option in ipairs(opts.options()) do
+                if opts.toggle then
+                    root:CreateCheckbox(option.text,
+                        function() return opts.isChecked(option.value) end,
+                        function() opts.toggle(option.value) end)
+                else
+                    root:CreateRadio(option.text,
+                        function() return opts.getValue() == option.value end,
+                        function() opts.setValue(option.value) end)
+                end
+            end
+        end)
+        function dropdown:Sync()
+            self:SetText(opts.label and opts.label() or textFor(opts, opts.getValue()) or "")
+            self:GenerateMenu()
+        end
+        dropdown:Sync()
+        return dropdown
+    end
+
     function Dropdown.New(parent, width, opts)
-        local dropdown = CreateFrame("Button", nil, parent)
+        if Skin.Native() then
+            local native = gameDropdown(parent, width, opts)
+            Skin.Dropdown(native)
+            return native
+        end
+        local dropdown = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
         dropdown:SetSize(width, 24)
         dropdown.opts = opts
 
-        Skin.Control(dropdown)
+        Skin.Button(dropdown)
 
         dropdown.label = T.FS(dropdown, "GameFontHighlightSmall")
         dropdown.label:SetPoint("TOPLEFT", dropdown, "TOPLEFT", 8, 0)
@@ -220,9 +257,16 @@ Toolkit.Define("Dropdown", function(lib)
         local tint = T.Palette().select or T.Palette().accent
         dropdown.arrow:SetVertexColor(tint[1], tint[2], tint[3])
 
-        dropdown:SetScript("OnClick", function(self) openMenu(self) end)
+        dropdown:SetScript("OnClick", function(self)
+            if opts.generate then
+                closeMenu()
+                MenuUtil.CreateContextMenu(self, function(_, root) opts.generate(root) end)
+            else
+                openMenu(self)
+            end
+        end)
         function dropdown:Sync()
-            local text = textFor(opts, opts.getValue())
+            local text = opts.label and opts.label() or textFor(opts, opts.getValue())
             self.label:SetText(text or "")
         end
 

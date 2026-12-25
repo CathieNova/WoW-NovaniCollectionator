@@ -7,11 +7,7 @@ Toolkit.Define("Kit", function(lib)
     local Kit = {}
 
     function Kit.Panel(parent)
-        local panel = CreateFrame("Frame", nil, parent)
-        local C = Skin.C
-        Skin.Fill(panel, C.sunken, 0.72, "BACKGROUND", -6)
-        Skin.Edge(panel, C.bronzeD, 1, "BACKGROUND", -5)
-        return panel
+        return Skin.Panel(parent)
     end
 
     -- tip: { title, text }
@@ -30,9 +26,22 @@ Toolkit.Define("Kit", function(lib)
         local bar = CreateFrame("Frame", nil, parent)
         local buttons = {}
         local x = 0
+        local plain = not lib.Skin.Pack()
         for _, option in ipairs(options) do
-            local button = CreateFrame("Button", nil, bar, "UIPanelButtonTemplate")
-            T.Button(button)
+            local button = CreateFrame("Button", nil, bar, not plain and "UIPanelButtonTemplate" or nil)
+            if plain then
+                local art = button:CreateTexture(nil, "BACKGROUND")
+                art:SetAtlas("auctionhouse-nav-button")
+                art:SetPoint("TOPLEFT", -2, 0)
+                art:SetPoint("BOTTOMRIGHT", 2, -12)
+                local hover = button:CreateTexture(nil, "HIGHLIGHT")
+                hover:SetAtlas("auctionhouse-nav-button-highlight")
+                hover:SetAllPoints()
+                button:SetNormalFontObject("GameFontNormalSmall")
+                button:SetHighlightFontObject("GameFontHighlightSmall")
+            else
+                T.Button(button)
+            end
             button.value = option.value
             button:SetText(option.text)
             local width = math.max(58, math.floor((button.GetTextWidth and button:GetTextWidth() or 40) + 28))
@@ -40,10 +49,16 @@ Toolkit.Define("Kit", function(lib)
             button.width = width
             button:SetPoint("LEFT", bar, "LEFT", x, 0)
             x = x + width + 3
-            button.line = button:CreateTexture(nil, "OVERLAY")
-            button.line:SetHeight(2)
-            button.line:SetPoint("BOTTOMLEFT", 3, 3)
-            button.line:SetPoint("BOTTOMRIGHT", -3, 3)
+            button.lit = button:CreateTexture(nil, "ARTWORK")
+            if plain then
+                button.lit:SetAtlas("auctionhouse-nav-button-select")
+                button.lit:SetBlendMode("ADD")
+                button.lit:SetAllPoints()
+            else
+                button.lit:SetPoint("TOPLEFT", 2, -2)
+                button.lit:SetPoint("BOTTOMRIGHT", -2, 2)
+            end
+            button.lit:Hide()
             button:SetScript("OnClick", function()
                 set(option.value)
                 bar:Sync()
@@ -57,12 +72,16 @@ Toolkit.Define("Kit", function(lib)
             local current = get()
             for _, button in ipairs(buttons) do
                 local active = button.value == current
-                button.line:SetShown(active)
-                button.line:SetColorTexture(p.select[1], p.select[2], p.select[3], 1)
-                local fontString = button:GetFontString()
-                if fontString then
-                    local tint = active and p.select or p.text
-                    fontString:SetTextColor(tint[1], tint[2], tint[3])
+                button.lit:SetShown(active)
+                if plain then
+                    button:SetNormalFontObject(active and "GameFontHighlightSmall" or "GameFontNormalSmall")
+                else
+                    button.lit:SetColorTexture(p.select[1], p.select[2], p.select[3], 0.22)
+                    local fontString = button:GetFontString()
+                    if fontString then
+                        local tint = active and p.select or p.text
+                        fontString:SetTextColor(tint[1], tint[2], tint[3])
+                    end
                 end
             end
         end
@@ -76,14 +95,41 @@ Toolkit.Define("Kit", function(lib)
         check.text:SetFontObject(T.Font("GameFontHighlight"))
         check.text:SetText(text)
         check:SetScript("OnClick", function(self) set(self:GetChecked() and true or false) end)
-        -- After SetScript, which would drop the skin's hook
+        -- SetScript would drop the skin's hook
         T.Check(check)
         function check:Sync() self:SetChecked(get() and true or false) end
         return check
     end
 
     -- opts: hint, width
+    local function gameSearchBox(parent, opts, onChange)
+        local box = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+        box:SetSize(opts.width, 24)
+        box:SetAutoFocus(false)
+        box:SetMaxLetters(60)
+        if type(box.Instructions) == "table" then box.Instructions:SetText(opts.hint) end
+        local pending, current = 0, ""
+        box:HookScript("OnTextChanged", function(self)
+            local text = self:GetText() or ""
+            pending = pending + 1
+            local ticket = pending
+            C_Timer.After(0.15, function()
+                if ticket ~= pending then return end
+                local wanted = string.lower(text)
+                if wanted == current then return end
+                current = wanted
+                onChange(wanted)
+            end)
+        end)
+        return box
+    end
+
     function Kit.SearchBox(parent, opts, onChange)
+        if lib.Skin.Native() then
+            local box = gameSearchBox(parent, opts, onChange)
+            lib.Skin.Edit(box)
+            return box
+        end
         local box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
         box:SetHeight(24)
         box:SetWidth(opts.width)
@@ -120,7 +166,6 @@ Toolkit.Define("Kit", function(lib)
         box:SetScript("OnEditFocusGained", function() hint:Hide() end)
         box:SetScript("OnEditFocusLost", function(self) hint:SetShown(self:GetText() == "") end)
         box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-        -- Also fires on resize
         box:SetScript("OnTextChanged", function(self)
             local text = self:GetText() or ""
             hint:SetShown(text == "" and not self:HasFocus())

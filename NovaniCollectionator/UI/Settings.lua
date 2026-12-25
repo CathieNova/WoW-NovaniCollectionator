@@ -10,7 +10,7 @@ ns.Settings = lib.SettingsPanel.New({
         page:Checkbox("Open on this tab", "Selects the Collections tab when the Auction House opens.",
             function() return settings.openOnAuctionHouse end,
             function(value) settings.openOnAuctionHouse = value end)
-        page:Checkbox("Auto-Scan", "Scans the Auction House when you open the Collections tab.",
+        page:Checkbox("Auto-Scan", "Runs a quick scan of each tab as you open it.",
             function() return settings.autoScan end,
             function(value) settings.autoScan = value end)
         page:Checkbox("Print purchases", "Writes each item you buy and its price to chat.",

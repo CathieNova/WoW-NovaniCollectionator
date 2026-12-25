@@ -22,8 +22,17 @@ local function createHolder()
     local page = ns.Page.Create(panel)
     page:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -10)
     page:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -10, 6)
-    holder:SetScript("OnShow", function() page:Show() end)
-    holder:SetScript("OnHide", function() page:Hide() end)
+    local function tab()
+        return shared and shared:GetButton(TAB_ID) or button
+    end
+    holder:SetScript("OnShow", function()
+        page:Show()
+        lib.Skin.Select(tab(), true)
+    end)
+    holder:SetScript("OnHide", function()
+        page:Hide()
+        lib.Skin.Select(tab(), false)
+    end)
 end
 
 local function deselect()
@@ -45,7 +54,11 @@ local function createOwnTab()
     button = CreateFrame("Button", TAB_ID .. "AuctionTab", AuctionHouseFrame, "AuctionHouseFrameDisplayModeTabTemplate")
     button:SetText(TAB_TEXT)
     PanelTemplates_TabResize(button, 20, nil, 70)
-    button:SetPoint("TOPLEFT", last, "TOPRIGHT", 3, 0)
+    local name, pack = lib.Skin.Pack()
+    local gap = 3
+    if name == "elvui" then gap = pack.modern and -5 or -19 end
+    button:SetPoint("TOPLEFT", last, "TOPRIGHT", gap, 0)
+    lib.Skin.Tab(button)
     PanelTemplates_DeselectTab(button)
     button:SetScript("OnClick", selectOwn)
     hooksecurefunc(AuctionHouseFrame, "SetDisplayMode", function(_, mode)
@@ -55,12 +68,14 @@ end
 
 local function create()
     if button or shared or not AuctionHouseFrame then return end
+    lib.Skin.Apply()
     createHolder()
     -- Share Auctionator's tab library so the tabs don't overlap
     local tabs = LibStub and LibStub("LibAHTab-1-0", true)
     if tabs then
         shared = tabs
         shared:CreateTab(TAB_ID, holder, TAB_TEXT, TAB_TITLE)
+        lib.Skin.Tab(shared:GetButton(TAB_ID))
     else
         createOwnTab()
     end

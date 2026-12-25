@@ -72,7 +72,7 @@ Toolkit.Define("Minimap", function(lib)
             button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             button:RegisterForDrag("LeftButton")
 
-            -- The ring is off-centre in its file (offsets from LibDBIcon)
+            -- offsets from LibDBIcon
             local compartment = _G.AddonCompartmentFrame ~= nil
             local function anchorToRing(region)
                 region:ClearAllPoints()
@@ -159,7 +159,6 @@ Toolkit.Define("Minimap", function(lib)
         return launcher
     end
 
-    -- Globals named in the TOC
     function Launcher.Compartment(prefix, def)
         _G[prefix .. "_OnAddonCompartmentClick"] = function(_, mouseButton)
             def.onClick(mouseButton)

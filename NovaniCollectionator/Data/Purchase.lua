@@ -1,24 +1,24 @@
 local _, ns = ...
 local lib = ns.lib
 
--- Buying needs a hardware click, so the listing is fetched beforehand
+-- purchases need a click, so fetch ahead
 local Purchase = {}
 ns.Purchase = Purchase
 
 local SEARCH_TIMEOUT, BUY_TIMEOUT, QUOTE_EXPIRY = 10, 5, 10
 local TICK, KEY_WAIT, READ_DELAY, RESEND_AFTER = 0.1, 1.5, 0.25, 0.4
--- Double click guard
+-- double clicks
 local AFTER_PURCHASE = 0.4
--- Bids on a listing fetched ~10s ago go unanswered
+-- older than ~10s gets no reply
 local OFFER_REFRESH, OFFER_FRESH, MISSED_FOR = 3.5, 6, 30
 
 local current
 local ticket = 0
 local ticker
 local boughtAt = 0
-local offers = {} -- itemId -> prefetched listing
-local missed = {} -- itemId -> time of last empty lookup
-local sold = {} -- dead auction ids
+local offers = {}
+local missed = {}
+local sold = {}
 
 local function changed()
     lib.Fire("PURCHASE_CHANGED")
@@ -106,7 +106,7 @@ local function cheapest(entry, itemKey)
     return best
 end
 
--- Keys can carry item level and suffix, a bare id often finds nothing
+-- bare item id often finds nothing
 local function queries(entry)
     local base = C_AuctionHouse.MakeItemKey(entry.itemId)
     local exact = {
@@ -123,12 +123,11 @@ local function queries(entry)
         list[#list + 1] = variants
     end
     list[#list + 1] = { key = base, send = C_AuctionHouse.SendSearchQuery }
-    -- second round
     for index = 1, #list do list[#list + 1] = list[index] end
     return list
 end
 
--- Throttled queries are dropped silently and cached results fire no event
+-- throttled queries just vanish
 local function drive()
     if not (current and current.phase == "searching") then
         stopSearching()
@@ -156,7 +155,6 @@ local function drive()
     query.send(query.key, { { sortOrder = Enum.AuctionHouseSortOrder.Buyout, reverseSort = false } }, false)
 end
 
--- check: correct the listed price from the result
 local function lookUp(entry, check)
     clear()
     current = { entry = entry, phase = "searching", commodity = entry.stack > 1, check = check, sends = 0,
@@ -186,7 +184,7 @@ local function succeeded()
     changed()
 end
 
--- No reply to the bid. If the money is gone it went through
+-- no reply, check if the money was spent
 local function unanswered()
     if GetMoney() <= current.money - current.price then
         succeeded()
@@ -229,19 +227,22 @@ local function quoted(entry)
     return current ~= nil and current.commodity and current.phase == "ready" and current.entry.itemId == entry.itemId
 end
 
+-- third return: needs confirm
 function Purchase.Ready(entry)
     if Purchase.IsBuying() or GetTime() - boughtAt < AFTER_PURCHASE then return false end
+    -- stackables only quote from a click
+    if entry.stack > 1 then
+        if quoted(entry) then return true, current.price, true end
+        return not (current and current.phase == "searching" and current.entry.itemId == entry.itemId)
+    end
     local offer = fresh(entry.itemId)
     if offer then return true, offer.price end
-    if quoted(entry) then return true, current.price end
-    -- Let a failed lookup be retried by clicking
     return missed[entry.itemId] ~= nil
 end
 
--- accepted: the raised price shown on the button
 function Purchase.Click(entry, accepted)
     if not Purchase.Ready(entry) or ns.Scanner.State() then return end
-    local offer = fresh(entry.itemId)
+    local offer = entry.stack == 1 and fresh(entry.itemId)
     if offer then
         clear()
         current = { entry = entry, phase = "ready", price = offer.price, auctionId = offer.auctionId }
@@ -257,7 +258,7 @@ function Purchase.Click(entry, accepted)
     buy()
 end
 
--- Searches for uncached item keys are often ignored
+-- uncached keys often get no reply
 local function loadDetails(entry)
     if C_AuctionHouse.GetItemKeyInfo then
         C_AuctionHouse.GetItemKeyInfo(C_AuctionHouse.MakeItemKey(entry.itemId, entry.itemLevel, entry.itemSuffix))
@@ -265,20 +266,17 @@ local function loadDetails(entry)
     end
 end
 
--- Selected item first, then the rest of the queue
 function Purchase.LookUp(selected, queue)
-    if current and (current.phase == "buying" or current.check) then return end
+    if current and (current.phase == "buying" or current.check or current.commodity) then return end
     if ns.Scanner.State() then return end
     local searching = current and current.phase == "searching" and current.entry.itemId
     for _, entry in ipairs(queue) do loadDetails(entry) end
 
-    if selected and needsLookUp(selected) then
-        -- Commodity quotes expire, only fetch for the selected item
-        if searching ~= selected.itemId and not quoted(selected) then lookUp(selected) end
+    if selected and selected.stack == 1 and needsLookUp(selected) then
+        if searching ~= selected.itemId then lookUp(selected) end
         return
     end
     if searching then return end
-    -- Unfetched first, then the stalest
     local oldest, age
     for _, entry in ipairs(queue) do
         if entry.stack == 1 and needsLookUp(entry) then
@@ -318,7 +316,7 @@ end)
 
 local function lost()
     if current.auctionId then sold[current.auctionId] = true end
-    note("The purchase failed. The listing may have been sold.", true)
+    note("The purchase failed. The auction may have been sold.", true)
     lookUp(current.entry, true)
 end
 

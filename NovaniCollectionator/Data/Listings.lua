@@ -2,11 +2,11 @@ local _, ns = ...
 local lib = ns.lib
 
 local Listings = {
-    entries = {}, -- by category
+    entries = {},
     busy = false,
     startedAt = 0,
     built = false,
-    waiting = 0, -- waiting on item data
+    waiting = 0,
 }
 ns.Listings = Listings
 
@@ -16,14 +16,15 @@ local REQUEST_AGAIN, GIVE_UP = 2, 8
 local LOAD_SHARE = 0.85
 local LATE_STEP, LATE_ROUNDS = 1, 120
 
-local bought = {} -- bought items sit in the mail and still read as unlearned
+local bought = {} -- still in the mail
 local run = 0
 local dirty = true
 local recheckAfterBuild = {}
 local active = false
+local skip = false
+local complete, intact = false, false
 local paused = {}
 
--- Pauses work while the tab is closed
 local function later(delay, fn)
     C_Timer.After(delay, function()
         if active then fn() else paused[#paused + 1] = fn end
@@ -42,6 +43,7 @@ end
 local function empty()
     local entries = {}
     for _, category in ipairs(ns.CATEGORIES) do entries[category.value] = {} end
+    entries.best = {}
     return entries
 end
 
@@ -83,6 +85,7 @@ local function load(ticket, ids, done)
     local lastRequest = lastArrival
     local function step()
         if ticket ~= run then return end
+        if skip then return done() end
         local now = GetTime()
         for index = #flight, 1, -1 do
             if ns.Collections.IsReady(flight[index]) then
@@ -112,21 +115,24 @@ local function load(ticket, ids, done)
     step()
 end
 
--- Cheapest per recipe, pet or appearance
+-- cheapest only
 local function insert(entries, entry)
-    local list = entries[entry.category]
-    for index, other in ipairs(list) do
-        if other.key == entry.key then
-            if entry.price >= other.price then return false end
-            list[index] = entry
-            return true
+    local list, best = entries[entry.category], entries.best
+    local other = best[entry.key]
+    if other then
+        if entry.price >= other.price then return false end
+        for index = 1, #list do
+            if list[index] == other then
+                best[entry.key], list[index] = entry, entry
+                return true
+            end
         end
     end
+    best[entry.key] = entry
     list[#list + 1] = entry
     return true
 end
 
--- Stragglers
 local function follow(ticket, pending)
     local rounds = 0
     local function step()
@@ -150,10 +156,23 @@ local function follow(ticket, pending)
     if #pending > 0 then later(LATE_STEP, step) end
 end
 
+function Listings.Restore()
+    if intact then
+        dirty, intact = false, false
+        complete = true
+    end
+end
+
 function Listings.Cancel()
+    intact = intact or (complete and not dirty)
+    complete = false
     run = run + 1
     Listings.busy = false
     dirty = true
+end
+
+function Listings.Skip()
+    if Listings.busy then skip = true end
 end
 
 function Listings.Build()
@@ -163,16 +182,18 @@ function Listings.Build()
     Listings.busy = true
     Listings.startedAt = GetTime()
 
+    skip, complete, intact = false, false, false
     ns.Character.RefreshSkills()
     local listings = ns.Scanner.Listings()
-    local queue, missing = {}, {}
+    local current = lib.db.category
+    local first, rest = {}, {}
 
     local function classify(listing)
         local category = ns.Collections.Candidate(listing.itemId)
         if not (category and ns.Collections.Wanted(listing.itemId, category)) then return end
         listing.category = category
+        local queue = category == current and first or rest
         queue[#queue + 1] = listing
-        if not ns.Collections.IsReady(listing.itemId) then missing[#missing + 1] = listing.itemId end
     end
 
     local entries = empty()
@@ -187,29 +208,54 @@ function Listings.Build()
         end
     end
 
-    local function read()
-        local from = #missing > 0 and LOAD_SHARE or 0
-        spread(ticket, queue, add, function(fraction)
-            lib.Fire("LISTINGS_PROGRESS", from + (1 - from) * fraction)
-        end, function()
-            Listings.busy, Listings.built = false, true
-            Listings.entries = entries
+    local function fetch(queue, done)
+        local missing = {}
+        for _, listing in ipairs(queue) do
+            if not ns.Collections.IsReady(listing.itemId) then missing[#missing + 1] = listing.itemId end
+        end
+        load(ticket, missing, function()
+            local from = #missing > 0 and LOAD_SHARE or 0
+            spread(ticket, queue, add, function(fraction)
+                lib.Fire("LISTINGS_PROGRESS", from + (1 - from) * fraction)
+            end, done)
+        end)
+    end
+
+    local function publish()
+        Listings.entries = entries
+        lib.Fire("LISTINGS_CHANGED")
+    end
+
+    local function others()
+        if #rest == 0 then
+            complete = true
+            return follow(ticket, pending)
+        end
+        skip = false
+        Listings.waiting = #pending + #rest
+        fetch(rest, function()
             Listings.waiting = #pending
-            lib.Fire("LISTINGS_CHANGED")
+            complete = true
+            publish()
             follow(ticket, pending)
-            for category in pairs(recheckAfterBuild) do Listings.Recheck(category) end
-            wipe(recheckAfterBuild)
         end)
     end
 
     lib.Fire("LISTINGS_PROGRESS", 0)
     spread(ticket, listings, classify, nil, function()
-        load(ticket, missing, read)
+        fetch(first, function()
+            Listings.busy, Listings.built = false, true
+            Listings.waiting = #pending
+            publish()
+            for category in pairs(recheckAfterBuild) do Listings.Recheck(category) end
+            wipe(recheckAfterBuild)
+            others()
+        end)
     end)
 end
 
 function Listings.Recheck(category)
-    -- A restart on every collection event would never finish
+    -- don't restart mid-build
     if Listings.busy then
         recheckAfterBuild[category] = true
         return
@@ -219,10 +265,12 @@ function Listings.Recheck(category)
 
     local learned, altered = {}, false
     spread(run, list, function(entry)
+        entry.usable = nil
         if ns.Collections.IsLearned(entry) then
             learned[entry] = true
             altered = true
         elseif entry.profession then
+            if ns.Collections.FillRequirement(entry) then altered = true end
             local rank = ns.Character.Skill(entry.profession)
             local learnable = rank ~= nil and (not entry.needed or rank >= entry.needed)
             if learnable ~= entry.learnable then
@@ -243,7 +291,8 @@ function Listings.MarkBought(entry)
     local key = entry.key
     bought[key] = true
     ns.Scanner.Consume(entry.itemId)
-    for _, list in pairs(Listings.entries) do
+    for _, category in ipairs(ns.CATEGORIES) do
+        local list = Listings.entries[category.value] or {}
         for index = #list, 1, -1 do
             if list[index].key == key then table.remove(list, index) end
         end
@@ -260,6 +309,7 @@ end
 
 function Listings.Remove(entry)
     ns.Scanner.Consume(entry.itemId, true)
+    if Listings.entries.best then Listings.entries.best[entry.key] = nil end
     local list = Listings.entries[entry.category]
     for index = #(list or {}), 1, -1 do
         if list[index].key == entry.key then table.remove(list, index) end
@@ -273,7 +323,7 @@ local function passes(entry, filters, search, level, maxPrice)
     if entry.category == "recipe" then
         if filters.learnableOnly and not entry.learnable then return false end
     else
-        if filters.usableOnly and entry.level > level then return false end
+        if filters.usableOnly and not ns.Collections.IsUsable(entry, level) then return false end
         if entry.category == "transmog" and filters.collectableOnly and not entry.collectable then return false end
     end
     return true
@@ -294,9 +344,11 @@ function Listings.Select(view)
     local result = {}
     local level = UnitLevel("player") or 1
     for _, entry in ipairs(Listings.entries[view.category] or {}) do
+        ns.Collections.FillRequirement(entry)
         if passes(entry, view.filters, view.search, level, view.maxPrice or 0)
             and (not view.group or entry.group == view.group)
-            and entry.quality >= (view.quality or 0) then
+            and (not view.matches or view.matches(entry))
+            and not (view.hiddenQualities and view.hiddenQualities[entry.quality]) then
             result[#result + 1] = entry
         end
     end
@@ -314,34 +366,16 @@ function Listings.Select(view)
     return result
 end
 
-local SLOTS = {
-    "HEAD", "SHOULDER", "CLOAK", "CHEST", "ROBE", "BODY", "TABARD", "WRIST", "HAND", "WAIST", "LEGS", "FEET",
-    "WEAPON", "WEAPONMAINHAND", "WEAPONOFFHAND", "2HWEAPON", "SHIELD", "HOLDABLE", "RANGED", "RANGEDRIGHT", "THROWN",
-}
-
--- Built without listings so it's full during a scan
-function Listings.Groups(category)
-    local seen, groups = {}, {}
-    local function add(name)
-        if name and not seen[name] then
-            seen[name] = true
-            groups[#groups + 1] = name
-        end
+function Listings.Professions()
+    local crafts, names = {}, {}
+    for _, data in pairs(ns.RecipeData) do crafts[data[2]] = true end
+    for line, skill in pairs(ns.Character.skills) do
+        if crafts[line] and skill.name then names[#names + 1] = skill.name end
     end
-    if category == "recipe" then
-        local crafts = {}
-        for _, data in pairs(ns.RecipeData) do crafts[data[2]] = true end
-        for line, skill in pairs(ns.Character.skills) do
-            if crafts[line] then add(skill.name) end
-        end
-    elseif category == "transmog" then
-        for _, slot in ipairs(SLOTS) do add(_G["INVTYPE_" .. slot]) end
-    end
-    table.sort(groups)
-    return groups
+    table.sort(names)
+    return names
 end
 
--- Collection events come in bursts
 local changed = {}
 local queued = false
 

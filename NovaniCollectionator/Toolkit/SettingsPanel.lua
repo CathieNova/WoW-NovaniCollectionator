@@ -6,7 +6,7 @@ Toolkit.Define("SettingsPanel", function(lib)
 
     local SettingsPanel = {}
 
-    local WIDTH, HEADER = 480, 80
+    local WIDTH, HEADER = 480, 86
 
     -- def: icon, subtitle, build(page)
     function SettingsPanel.New(def)
@@ -14,6 +14,7 @@ Toolkit.Define("SettingsPanel", function(lib)
         local window, page
 
         local function create()
+            Skin.Apply()
             window = CreateFrame("Frame", lib.name .. "SettingsFrame", UIParent, "BasicFrameTemplateWithInset")
             T.Window(window)
             window:SetSize(WIDTH, 420)
@@ -24,19 +25,17 @@ Toolkit.Define("SettingsPanel", function(lib)
             window:SetMovable(true)
             window:EnableMouse(true)
             window:Hide()
-            window.TitleText:SetText("")
-            window.TitleText:Hide()
+            window.TitleText:SetText(lib.title)
             UI.CloseOnEscape(window)
             UI.MakeDraggable(window)
 
             local chrome = CreateFrame("Frame", nil, window)
-            chrome:SetPoint("TOPLEFT", window, "TOPLEFT", 8, -8)
-            chrome:SetPoint("TOPRIGHT", window, "TOPRIGHT", -8, -8)
-            chrome:SetHeight(52)
-            local shade = chrome:CreateTexture(nil, "BACKGROUND")
-            shade:SetAllPoints()
-            shade:SetColorTexture(0, 0, 0, 0.32)
-            local logo = Skin.Icon(chrome, 36, def.icon)
+            chrome:SetPoint("TOPLEFT", window, "TOPLEFT", 12, -30)
+            chrome:SetPoint("TOPRIGHT", window, "TOPRIGHT", -12, -30)
+            chrome:SetHeight(44)
+            local logo = chrome:CreateTexture(nil, "ARTWORK")
+            logo:SetSize(36, 36)
+            logo:SetTexture(def.icon)
             logo:SetPoint("LEFT", 8, 0)
             local title = chrome:CreateFontString(nil, "OVERLAY")
             title:SetFontObject(T.fonts.display)

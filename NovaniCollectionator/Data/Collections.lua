@@ -4,10 +4,10 @@ local lib = ns.lib
 local Collections = {}
 ns.Collections = Collections
 
-local CLASS_WEAPON, CLASS_ARMOR, CLASS_RECIPE, CLASS_MISC = 2, 4, 9, 15
+local CLASS_CONSUMABLE, CLASS_WEAPON, CLASS_ARMOR, CLASS_RECIPE, CLASS_MISC = 0, 2, 4, 9, 15
 local SUBCLASS_PET, SUBCLASS_MOUNT = 2, 5
 
--- No visible appearance
+-- no appearance
 local NO_APPEARANCE = {
     [""] = true,
     INVTYPE_NON_EQUIP = true,
@@ -21,17 +21,17 @@ local NO_APPEARANCE = {
     INVTYPE_RELIC = true,
 }
 
--- { profession, skill cap granted }
+-- { profession, skill cap granted, skill needed }
 local SKILL_BOOKS = {
-    [16072] = { 185, 225 }, -- Expert Cookbook
-    [16083] = { 356, 225 }, -- Expert Fishing
-    [16084] = { 129, 225 }, -- Expert First Aid
+    [16072] = { 185, 225, 125 }, -- Expert Cookbook
+    [16083] = { 356, 225, 125 }, -- Expert Fishing
+    [16084] = { 129, 225, 125 }, -- Expert First Aid
 }
 
 local categories = {}
 local identities = {}
 local details = {}
-local knownItems = {} -- tooltips can drop lines again, so keep what was seen
+local knownItems = {}
 local readyTooltips = {}
 
 local function classify(itemId)
@@ -41,6 +41,10 @@ local function classify(itemId)
     if classId == CLASS_MISC and subClassId == SUBCLASS_MOUNT then return "mount" end
     if C_MountJournal and C_MountJournal.GetMountFromItem and C_MountJournal.GetMountFromItem(itemId) then
         return "mount"
+    end
+    if (classId == CLASS_MISC or classId == CLASS_CONSUMABLE)
+        and C_ToyBox and C_ToyBox.GetToyInfo and C_ToyBox.GetToyInfo(itemId) then
+        return "toy"
     end
     if (classId == CLASS_WEAPON or classId == CLASS_ARMOR) and not NO_APPEARANCE[equipSlot or ""] then
         return "transmog"
@@ -114,15 +118,16 @@ end
 
 -- "Requires Tailoring (250)"
 local function requiredSkill(itemId, profession)
-    if not ITEM_MIN_SKILL then return nil end
-    local pattern = ITEM_MIN_SKILL:gsub("[%(%)%.%+%-%*%?%[%]%^]", "%%%0"):gsub("%%s", "(.-)"):gsub("%%d", "(%%d+)")
     for _, line in ipairs(tooltipLines(itemId)) do
-        local name, rank = (line.leftText or ""):match(pattern)
-        if name and name:find(profession, 1, true) then return tonumber(rank) end
+        local text = line.leftText or ""
+        if text:find(profession, 1, true) then
+            local rank = text:match("%((%d+)%)")
+            if rank then return tonumber(rank) end
+        end
     end
 end
 
--- Tooltips fill in late, and "Already known" is one of the late lines
+-- "Already known" can show up late
 local function tooltipReady(itemId)
     if readyTooltips[itemId] or not (C_TooltipInfo and C_TooltipInfo.GetItemByID) then return true end
     local filled = 0
@@ -176,6 +181,8 @@ local function learned(itemId, category, identity, loaded)
         known = learnedRecipe(itemId, identity, loaded)
     elseif category == "pet" then
         known = ownsPet(identity.species) or loaded and (saysCollected(itemId) or saysKnown(itemId))
+    elseif category == "toy" then
+        known = PlayerHasToy and PlayerHasToy(itemId) or loaded and saysKnown(itemId)
     else
         known = ownsMount(identity.mount) or loaded and saysKnown(itemId)
     end
@@ -211,7 +218,7 @@ end
 local builders = {}
 
 function builders.recipe(itemId, identity, item)
-    -- Not in RecipeData: match on the profession name
+    -- not in RecipeData
     local taught = identity.taught
     local profession = taught and taught.profession
     if not taught then
@@ -223,12 +230,9 @@ function builders.recipe(itemId, identity, item)
     if not rank then return nil end
 
     local professionName = ns.Character.skills[profession].name
-    local needed
-    if taught then
-        needed = taught.skill
-    else
-        needed = requiredSkill(itemId, professionName)
-    end
+    local book = SKILL_BOOKS[itemId]
+    local needed = book and book[3] or taught and taught.skill
+    if not needed or needed == 0 then needed = requiredSkill(itemId, professionName) end
     local detail = professionName
     if needed and needed > 0 then detail = detail .. " (" .. needed .. ")" end
     return {
@@ -249,6 +253,10 @@ function builders.mount(itemId, identity)
     return { key = "mount:" .. (identity.mount or itemId), detail = "Mount" }
 end
 
+function builders.toy(itemId)
+    return { key = "toy:" .. itemId, detail = "Toy" }
+end
+
 function builders.transmog(_, identity, item)
     if not identity.appearance then return nil end
     local api = C_TransmogCollection
@@ -266,7 +274,6 @@ function builders.transmog(_, identity, item)
         key = "transmog:" .. identity.appearance,
         appearance = identity.appearance,
         detail = detail,
-        group = slot,
         collectable = identity.collectable,
     }
 end
@@ -288,7 +295,39 @@ function Collections.Describe(itemId, category)
     entry.level = item.level
     entry.stack = item.stack
     entry.equipSlot = item.equipSlot
+    local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemId)
+    entry.classID, entry.subClassID = classID, subClassID
     return entry
+end
+
+local function isRed(color)
+    return color ~= nil and color.r > 0.9 and color.g < 0.2 and color.b < 0.2
+end
+
+-- red text = unmet requirement
+function Collections.IsUsable(entry, level)
+    if entry.level > level then return false end
+    if entry.category == "transmog" then return true end
+    if entry.usable == nil then
+        local lines = tooltipLines(entry.itemId)
+        local usable = true
+        for _, line in ipairs(lines) do
+            if isRed(line.leftColor) then usable = false end
+        end
+        if #lines < 2 then return usable end
+        entry.usable = usable
+    end
+    return entry.usable
+end
+
+function Collections.FillRequirement(entry)
+    if entry.category ~= "recipe" or entry.needed then return false end
+    local needed = requiredSkill(entry.itemId, entry.group)
+    if not needed then return false end
+    entry.needed = needed
+    entry.detail = entry.group .. " (" .. needed .. ")"
+    entry.learnable = (ns.Character.Skill(entry.profession) or 0) >= needed
+    return true
 end
 
 function Collections.IsLearned(entry)
@@ -304,9 +343,10 @@ lib.RegisterEvent("TOOLTIP_DATA_UPDATE", function()
     tooltipQueued = true
     C_Timer.After(5, function()
         tooltipQueued = false
-        for _, category in ipairs({ "recipe", "pet", "mount" }) do lib.Fire("KNOWLEDGE_CHANGED", category) end
+        for _, category in ipairs({ "recipe", "pet", "mount", "toy" }) do lib.Fire("KNOWLEDGE_CHANGED", category) end
     end)
 end)
 lib.RegisterEvent("NEW_PET_ADDED", changed("pet"))
 lib.RegisterEvent("NEW_MOUNT_ADDED", changed("mount"))
+lib.RegisterEvent("TOYS_UPDATED", changed("toy"))
 lib.RegisterEvent("TRANSMOG_COLLECTION_UPDATED", changed("transmog"))

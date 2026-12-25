@@ -15,8 +15,24 @@ local function click(mouseButton)
     end
 end
 
-lib.OnLoaded(function()
+-- old account-wide settings
+local function initDatabase()
+    if type(NovaniCollectionatorDB) ~= "table" then NovaniCollectionatorDB = {} end
+    if type(NovaniCollectionatorCharDB) ~= "table" then NovaniCollectionatorCharDB = {} end
+    local account, own = NovaniCollectionatorDB, NovaniCollectionatorCharDB
+    for key in pairs(ns.DEFAULTS) do
+        if own[key] == nil and account[key] ~= nil then
+            own[key] = type(account[key]) == "table" and CopyTable(account[key]) or account[key]
+        end
+    end
+    account.scans = account.scans or {}
+    account.counts = account.counts or {}
+    ns.account = account
     lib.Database.Init(ns.DEFAULTS)
+end
+
+lib.OnLoaded(function()
+    initDatabase()
     ns.Character.Init()
 
     local hints = { { "Left-click", "Show the Collections tab" }, { "Right-click", "Settings" } }

@@ -6,16 +6,19 @@ local Page = {}
 ns.Page = Page
 
 local BUY_WIDTH = 128
-local QUALITIES = { 0, 2, 3, 4 }
+local TOP_QUALITY = 5 -- Legendary
 local LOADING_DELAY = 0.3
+local PREVIEW_ROWS, PREVIEW_ROW, PREVIEW_WIDTH = 24, 22, 360
+local PREVIEW_CHROME = 118
 
-local frame, list, categories, search, groupDropdown, qualityDropdown, status, scanButton, quickButton
+local frame, list, categories, search, slotDropdown, groupDropdown, qualityDropdown, status, scanButton, quickButton
 local checks = {}
 local loading
-local searchText, group, quality = "", nil, 0
--- Index is kept so the next row is selected after a purchase
+local searchText, group = "", nil
+local hiddenQualities = {}
 local selectedKey, selectedIndex = nil, 1
 local bar, selection, updateBar
+local openedAt = 0
 local priceBoxes, showMaxPrice = {}, nil
 
 local function category()
@@ -67,15 +70,15 @@ end
 local function createLoading(parent, area)
     local panel = Kit.Panel(parent)
     panel:SetPoint("TOPLEFT", area, "TOPLEFT")
-    panel:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT")
+    panel:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT")
 
     local palette = T.Palette()
     local title = T.FS(panel, "GameFontNormalLarge")
-    title:SetPoint("BOTTOM", panel, "CENTER", 0, 18)
+    title:SetPoint("TOP", panel, "TOP", 0, -10)
 
     local track = panel:CreateTexture(nil, "ARTWORK")
     track:SetSize(320, 6)
-    track:SetPoint("CENTER")
+    track:SetPoint("TOP", title, "BOTTOM", 0, -12)
     track:SetColorTexture(0, 0, 0, 0.55)
 
     local fill = panel:CreateTexture(nil, "OVERLAY")
@@ -91,10 +94,57 @@ local function createLoading(parent, area)
     alpha:SetDuration(0.8)
 
     local detail = T.FS(panel, "GameFontDisableSmall")
-    detail:SetPoint("TOP", track, "BOTTOM", 0, -12)
+    detail:SetPoint("TOP", track, "BOTTOM", 0, -10)
 
-    local cancel = Kit.Button(panel, 96, "Cancel", function() ns.Scanner.Cancel() end)
-    cancel:SetPoint("TOP", detail, "BOTTOM", 0, -16)
+    local cancel = Kit.Button(panel, 96, "Cancel", function()
+        if ns.Scanner.State() then ns.Scanner.Cancel() else ns.Listings.Skip() end
+    end)
+    cancel:SetPoint("BOTTOM", panel, "BOTTOM", 0, 6)
+
+    local rows = {}
+    for index = 1, PREVIEW_ROWS do
+        local row = CreateFrame("Frame", nil, panel)
+        row:SetSize(PREVIEW_WIDTH, PREVIEW_ROW)
+        row:SetPoint("TOP", detail, "BOTTOM", 0, -10 - (index - 1) * PREVIEW_ROW)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(18, 18)
+        row.icon:SetPoint("LEFT")
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.price = T.FS(row, "GameFontHighlightSmall")
+        row.price:SetPoint("RIGHT")
+        row.name = T.FS(row, "GameFontHighlightSmall")
+        row.name:SetPoint("LEFT", 26, 0)
+        row.name:SetPoint("RIGHT", row.price, "LEFT", -10, 0)
+        row.name:SetJustifyH("LEFT")
+        row.name:SetWordWrap(false)
+        row:Hide()
+        rows[index] = row
+    end
+
+    local function preview()
+        local used = 0
+        local fits = math.floor(((panel:GetHeight() or 0) - PREVIEW_CHROME) / PREVIEW_ROW)
+        fits = math.max(1, math.min(PREVIEW_ROWS, fits))
+        for _, item in ipairs(ns.Scanner.Recent()) do
+            if used == fits then break end
+            local name = C_Item.GetItemNameByID(item.id)
+            if name then
+                used = used + 1
+                local row = rows[used]
+                local _, _, quality = C_Item.GetItemInfo(item.id)
+                local r, g, b = UI.QualityRGB(quality or 1)
+                row:SetAlpha(1 - (used - 1) / fits * 0.7)
+                row.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(item.id)))
+                row.name:SetText(Format.Colored(name, r, g, b))
+                row.price:SetText(Format.Money(item.price))
+                row:Show()
+            elseif not item.asked then
+                item.asked = true
+                C_Item.RequestLoadItemDataByID(item.id)
+            end
+        end
+        for index = used + 1, PREVIEW_ROWS do rows[index]:Hide() end
+    end
 
     local shown, target = 0, 0
     panel:SetScript("OnUpdate", function(_, elapsed)
@@ -105,27 +155,30 @@ local function createLoading(parent, area)
     function panel:Reset()
         shown, target = 0, 0
         cancel:Hide()
+        for _, row in ipairs(rows) do row:Hide() end
         fill:SetWidth(1)
-        title:SetText("Loading listings")
+        title:SetText("Loading auctions")
         detail:SetText("Reading scan results")
     end
 
     function panel:SetScan(rows, expected)
         title:SetText("Scanning the Auction House")
         cancel:Show()
+        preview()
         if expected and expected > 0 then
-            detail:SetText(string.format("%s of about %s listings", Format.Count(rows), Format.Count(expected)))
-            -- May be more than last time, hold short of full
+            detail:SetText(string.format("%s of about %s auctions", Format.Count(rows), Format.Count(expected)))
+            -- can exceed last time
             target = math.max(target, math.min(0.99, rows / expected))
         else
-            detail:SetText(string.format("%s listings received", Format.Count(rows)))
-            -- Total unknown
+            detail:SetText(string.format("%s auctions received", Format.Count(rows)))
             target = math.max(target, rows / (rows + 1500))
         end
     end
 
     function panel:Set(fraction, arrived, total)
-        cancel:Hide()
+        title:SetText("Loading items")
+        cancel:Show()
+        preview()
         target = math.max(target, fraction)
         if total then
             detail:SetText(string.format("Fetching item details: %s of %s", Format.Count(arrived), Format.Count(total)))
@@ -141,7 +194,6 @@ local function createLoading(parent, area)
     return panel
 end
 
--- Skip the loading view for quick rebuilds
 local function loadingDue()
     if not ns.Listings.busy then return false end
     return not ns.Listings.built or GetTime() - ns.Listings.startedAt > LOADING_DELAY
@@ -176,7 +228,8 @@ local function refresh(animate)
         category = category(),
         search = searchText,
         group = group,
-        quality = quality,
+        matches = category() == "transmog" and ns.SlotMenu.Matches or nil,
+        hiddenQualities = hiddenQualities,
         filters = lib.db.filters,
         maxPrice = lib.db.maxPrice[category()],
         sort = lib.db.sort,
@@ -189,19 +242,28 @@ local function refresh(animate)
 end
 
 local function groupOptions()
-    local options = { { value = false, text = category() == "recipe" and "All professions" or "All slots" } }
-    for _, name in ipairs(ns.Listings.Groups(category())) do options[#options + 1] = { value = name, text = name } end
+    local options = { { value = false, text = "All professions" } }
+    for _, name in ipairs(ns.Listings.Professions()) do options[#options + 1] = { value = name, text = name } end
     return options
 end
 
 local function qualityOptions()
     local options = {}
-    for _, value in ipairs(QUALITIES) do
-        local text = "All qualities"
-        if value > 0 then text = (_G["ITEM_QUALITY" .. value .. "_DESC"] or tostring(value)) .. " or better" end
-        options[#options + 1] = { value = value, text = text }
+    for value = 0, TOP_QUALITY do
+        local name = _G["ITEM_QUALITY" .. value .. "_DESC"] or tostring(value)
+        local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[value]
+        options[#options + 1] = { value = value, text = color and color.hex .. name .. "|r" or name }
     end
     return options
+end
+
+local function qualityLabel()
+    local shown = 0
+    for value = 0, TOP_QUALITY do
+        if not hiddenQualities[value] then shown = shown + 1 end
+    end
+    if shown > TOP_QUALITY then return "All qualities" end
+    return shown == 1 and "1 quality" or shown .. " qualities"
 end
 
 local PORTRAIT_ROOM = 48
@@ -218,13 +280,20 @@ end
 local function syncFilters()
     local current = category()
     local grouped = current == "recipe" or current == "transmog"
-    groupDropdown:SetShown(grouped)
-    if grouped then groupDropdown:Sync() end
+    local top = lib.Skin.Native() and -35 or -32
+    local picker = current == "transmog" and slotDropdown or groupDropdown
+    groupDropdown:SetShown(current == "recipe")
+    slotDropdown:SetShown(current == "transmog")
+    if grouped then picker:Sync() end
+    groupDropdown:ClearAllPoints()
+    groupDropdown:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, top)
+    slotDropdown:ClearAllPoints()
+    slotDropdown:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, top)
     qualityDropdown:ClearAllPoints()
     if grouped then
-        qualityDropdown:SetPoint("RIGHT", groupDropdown, "LEFT", -8, 0)
+        qualityDropdown:SetPoint("RIGHT", picker, "LEFT", -8, 0)
     else
-        qualityDropdown:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -32)
+        qualityDropdown:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, top)
     end
 
     local x = 2
@@ -240,9 +309,23 @@ local function syncFilters()
     end
 end
 
+local function startScan(tab)
+    ns.Purchase.Cancel()
+    local ok, reason = ns.Scanner.Start(tab)
+    if ok then ns.Listings.Cancel() else setStatus(reason, true) end
+end
+
+local function freshen()
+    if not lib.db.settings.autoScan or ns.Scanner.Covers(category()) then return end
+    local age = ns.Scanner.Age(category())
+    if age and age < time() - openedAt then return end
+    ns.Scanner.Cancel()
+    startScan(category())
+end
+
 local function selectCategory(value)
     if value == category() then return end
-    -- Tab clicks don't take focus, so save the price first
+    -- tabs don't steal focus
     for _, box in ipairs(priceBoxes) do box:ClearFocus() end
     lib.db.category = value
     group = nil
@@ -251,6 +334,7 @@ local function selectCategory(value)
     syncFilters()
     showMaxPrice()
     list:ScrollTo(1)
+    freshen()
     refresh(true)
 end
 
@@ -278,7 +362,7 @@ function updateBar()
     bar.name:SetText(string.format("|T%s:20:20:0:0:64:64:5:59:5:59|t  %s", tostring(entry.icon),
         Format.Colored(entry.name, r, g, b)))
 
-    local ready, price = ns.Purchase.Ready(entry)
+    local ready, price, confirm = ns.Purchase.Ready(entry)
     local buying = ns.Purchase.IsBuying(entry)
     local text, enabled, raised = "Buy", ready, false
     if buying then
@@ -287,6 +371,8 @@ function updateBar()
         text, enabled = "Not enough", false
     elseif price and price > entry.price then
         raised = true
+    elseif confirm then
+        text = "Confirm"
     end
     if raised then
         bar.price:SetText(string.format("|cffff7259Price went up|r from %s to %s",
@@ -300,12 +386,6 @@ function updateBar()
     button:SetText(raised and "Buy for " .. Format.Money(price) or text)
     button:SetEnabled(enabled)
     button:SetAlpha(enabled and 1 or 0.4)
-    button.glow:SetShown(enabled)
-    if enabled then
-        if not button.pulse:IsPlaying() then button.pulse:Play() end
-    else
-        button.pulse:Stop()
-    end
     bar.skip:SetEnabled(#list:Data() > 1)
 end
 
@@ -333,18 +413,6 @@ local function createBar(parent)
 
     local button = Kit.Button(panel, BUY_WIDTH, "Buy", function(self) ns.Purchase.Click(self.entry, self.quoted) end)
     button:SetPoint("RIGHT", panel, "RIGHT", -6, 0)
-    button.glow = button:CreateTexture(nil, "OVERLAY")
-    button.glow:SetPoint("BOTTOMLEFT", 3, 2)
-    button.glow:SetPoint("BOTTOMRIGHT", -3, 2)
-    button.glow:SetHeight(2)
-    local tint = T.Palette().select
-    button.glow:SetColorTexture(tint[1], tint[2], tint[3], 1)
-    button.pulse = button.glow:CreateAnimationGroup()
-    button.pulse:SetLooping("BOUNCE")
-    local alpha = button.pulse:CreateAnimation("Alpha")
-    alpha:SetFromAlpha(1)
-    alpha:SetToAlpha(0.2)
-    alpha:SetDuration(0.8)
     panel.buy = button
 
     panel.skip = Kit.Button(panel, 80, "Skip", skip, { "Skip", "Selects the next item without buying this one." })
@@ -361,23 +429,29 @@ local function createBar(parent)
     return panel
 end
 
--- Lookups share the request limit with purchases
 local PRICED_ROWS = 3
 local NOTICE_SECONDS = 8
+
+local queue = {}
 
 local function lookUpOffers()
     if not list.frame:IsVisible() then return end
     local entry = selection()
     if not entry then return end
-    local data, queue = list:Data(), {}
+    local data = list:Data()
+    wipe(queue)
     for index = selectedIndex, math.min(#data, selectedIndex + PRICED_ROWS - 1) do queue[#queue + 1] = data[index] end
     ns.Purchase.LookUp(entry, queue)
 end
 
 local function fillRow(row, entry)
     if entry.key == selectedKey then
-        local tint = T.Palette().select
-        row.stripe:SetColorTexture(tint[1], tint[2], tint[3], 0.24)
+        if lib.Skin.Pack() then
+            local tint = T.Palette().select
+            row.stripe:SetColorTexture(tint[1], tint[2], tint[3], 0.24)
+        else
+            row.stripe:SetAtlas("auctionhouse-ui-row-select")
+        end
     end
 end
 
@@ -400,18 +474,11 @@ local function updateButtons()
     local scanning, _, _, quick = ns.Scanner.State()
     local enabled = not scanning and not ns.Purchase.IsBuying()
     scanButton:SetEnabled(enabled)
-    -- A dimmed label alone still looks clickable
     scanButton:SetAlpha(enabled and 1 or 0.4)
     quickButton:SetAlpha(enabled and 1 or 0.4)
     scanButton:SetText(scanning and not quick and "Scanning" or "Full Scan")
     quickButton:SetEnabled(enabled)
     quickButton:SetText(scanning and quick and "Scanning" or "Quick Scan")
-end
-
-local function startScan(tab)
-    ns.Purchase.Cancel()
-    local ok, reason = ns.Scanner.Start(tab)
-    if ok then ns.Listings.Cancel() else setStatus(reason, true) end
 end
 
 local function maxPriceInput(parent)
@@ -493,11 +560,11 @@ function Page.Create(parent)
     categories:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
 
     scanButton = Kit.Button(frame, 96, "Full Scan", function() startScan() end,
-        { "Full Scan", "Reads the current recipes, pets, mounts and equipment on the Auction House." })
+        { "Full Scan", "Reads the current recipes, pets, mounts, toys and equipment on the Auction House." })
     scanButton:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, 0)
 
     quickButton = Kit.Button(frame, 96, "Quick Scan", function() startScan(category()) end,
-        { "Quick Scan", "Updates the listings for the tab you are on." })
+        { "Quick Scan", "Updates the auctions for the tab you are on." })
     quickButton:SetPoint("RIGHT", scanButton, "LEFT", -6, 0)
 
     local settings = Kit.Button(frame, 80, "Settings", function() ns.Settings.Toggle() end)
@@ -511,11 +578,25 @@ function Page.Create(parent)
 
     qualityDropdown = Dropdown.New(frame, 136, {
         options = qualityOptions,
-        getValue = function() return quality end,
-        setValue = function(value)
-            quality = value
+        title = RARITY or "Rarity",
+        label = qualityLabel,
+        isChecked = function(value) return not hiddenQualities[value] end,
+        toggle = function(value)
+            hiddenQualities[value] = not hiddenQualities[value] or nil
             qualityDropdown:Sync()
             refresh(true)
+        end,
+    })
+
+    slotDropdown = Dropdown.New(frame, 156, {
+        options = function() return {} end,
+        getValue = function() end,
+        label = ns.SlotMenu.Label,
+        generate = function(root)
+            ns.SlotMenu.Fill(root, function()
+                slotDropdown:Sync()
+                refresh(true)
+            end)
         end,
     })
 
@@ -533,7 +614,7 @@ function Page.Create(parent)
     maxPriceInput(frame)
 
     check("Learnable now", "learnableOnly", "Only recipes your current skill is high enough for.", { recipe = true })
-    check("Usable at my level", "usableOnly", "Hides items that require a higher level.", { pet = true, mount = true, transmog = true })
+    check("Usable at my level", "usableOnly", "Hides items that require a higher level.", { pet = true, mount = true, toy = true, transmog = true })
     check("Collectable by this character", "collectableOnly", "Hides appearances this character cannot collect.", { transmog = true })
 
     list = Kit.Table(frame, {
@@ -591,10 +672,13 @@ function Page.Create(parent)
     status:SetJustifyH("LEFT")
     status:SetWordWrap(false)
 
-    local since = 0
+    local since, sinceLookUp = 0, 0
     frame:SetScript("OnUpdate", function(_, elapsed)
-        -- Every frame, ahead of a quick click
-        lookUpOffers()
+        sinceLookUp = sinceLookUp + elapsed
+        if sinceLookUp >= 0.05 then
+            sinceLookUp = 0
+            lookUpOffers()
+        end
         since = since + elapsed
         if since < 0.2 then return end
         since = 0
@@ -615,8 +699,8 @@ function Page.Create(parent)
         ns.Character.RefreshSkills()
         syncFilters()
         updateButtons()
-        -- First visit scans everything
-        if lib.db.settings.autoScan then startScan(ns.Scanner.Age() and category()) end
+        openedAt = time()
+        freshen()
         if not ns.Scanner.State() and ns.Listings.IsDirty() then ns.Listings.Build() end
         refresh()
         Anim.Fade(frame, "page" .. lib.name, 0, 1, 0.25)
@@ -676,6 +760,7 @@ end)
 lib.On("SCAN_ENDED", function(message)
     if not frame then return end
     updateButtons()
+    ns.Listings.Restore()
     if ns.Listings.IsDirty() and frame:IsVisible() then ns.Listings.Build() end
     refresh()
     if not ns.Listings.busy then setStatus(message) end

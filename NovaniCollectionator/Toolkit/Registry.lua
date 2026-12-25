@@ -7,7 +7,6 @@ ns.Toolkit = Toolkit
 
 local builders, order = {}, {}
 
--- Load order matters
 function Toolkit.Define(name, builder)
     builders[name] = builder
     order[#order + 1] = name

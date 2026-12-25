@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: Novani Collectionator
 ## Notes: An Auction House tab listing the recipes, pets, mounts and transmog appearances your character has not learned.
-## Author: Novani
-## Version: 1.0.0
+## Author: CathieNova
+## Version: 1.0.1
+## OptionalDeps: ElvUI, EllesmereUI, NovaniAuctionator
 ## SavedVariables: NovaniCollectionatorDB
 ## SavedVariablesPerCharacter: NovaniCollectionatorCharDB
 ## Category: Auctions
@@ -50,6 +51,7 @@ Data\Collections.lua
 Data\Listings.lua
 Data\Purchase.lua
 
+UI\SlotMenu.lua
 UI\Page.lua
 UI\AuctionTab.lua
 UI\Settings.lua

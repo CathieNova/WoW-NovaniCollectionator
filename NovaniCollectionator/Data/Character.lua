@@ -83,7 +83,7 @@ function Character.ReadRecipes()
     local api = C_TradeSkillUI
     if reading or not (Character.saved and api and api.GetAllRecipeIDs and api.GetRecipeInfo) then return end
     if api.IsTradeSkillReady and not api.IsTradeSkillReady() then return end
-    -- Linked and guild windows list someone else's recipes
+    -- not our own recipes
     if api.IsTradeSkillLinked and api.IsTradeSkillLinked() then return end
     if api.IsTradeSkillGuild and api.IsTradeSkillGuild() then return end
 

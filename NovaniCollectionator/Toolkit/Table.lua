@@ -4,7 +4,7 @@ local Toolkit = ns.Toolkit
 Toolkit.Define("Table", function(lib)
     local T, Anim, Kit = lib.Theme, lib.Anim, lib.Kit
 
-    local PAD, GAP = 8, 6
+    local PAD = 8
     local HEADER_HEIGHT = 26
     local BAR_ROOM = 16
     local DEFAULT_MIN = 90
@@ -14,6 +14,8 @@ Toolkit.Define("Table", function(lib)
     -- def: rowHeight, columns, cell(), fill(), sort = { get, set }, empty(), zebra, onClick
     -- column: key, label, flex, width, minWidth, align, sortable, descFirst, hideBelow, tooltip
     function Kit.Table(parent, def)
+        local native = lib.Skin.Native()
+        local GAP = native and 14 or 6
         local rowHeight = def.rowHeight or 32
         local columns = def.columns
         local data = {}
@@ -54,14 +56,19 @@ Toolkit.Define("Table", function(lib)
         empty:Hide()
 
         for _, column in ipairs(columns) do
-            local button = CreateFrame("Button", nil, header)
-            button:SetHeight(HEADER_HEIGHT)
+            local button = CreateFrame("Button", nil, header, native and "ColumnDisplayButtonShortTemplate" or nil)
+            button:SetHeight(native and 19 or HEADER_HEIGHT)
+            if native then lib.Skin.Header(button, column == columns[#columns]) end
             button.label = T.FS(button, "GameFontNormalSmall")
             button.label:SetText(column.label or "")
             button.label:SetWordWrap(false)
             button.arrow = button:CreateTexture(nil, "OVERLAY")
             button.arrow:SetSize(9, 9)
-            button.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+            if native then
+                button.arrow:SetAtlas("auctionhouse-ui-sortarrow", true)
+            else
+                button.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
+            end
             button.arrow:Hide()
             if column.sortable and def.sort then
                 button:SetScript("OnClick", function()
@@ -81,7 +88,6 @@ Toolkit.Define("Table", function(lib)
             return column.width or column.minWidth or DEFAULT_MIN
         end
 
-        -- Too narrow: drop columns, highest hideBelow first
         local function layout(width)
             local visible = {}
             for _, column in ipairs(columns) do
@@ -147,30 +153,47 @@ Toolkit.Define("Table", function(lib)
             local palette = T.Palette()
             local sortKey, descending
             if def.sort then sortKey, descending = def.sort.get() end
+            header.bg:SetShown(not native)
+            header.line:SetShown(not native)
             header.bg:SetColorTexture(0, 0, 0, 0.28)
-            header.line:SetColorTexture(palette.bronze[1], palette.bronze[2], palette.bronze[3], 0.6)
+            header.line:SetColorTexture(palette.line[1], palette.line[2], palette.line[3], 0.6)
+            local first, last
+            for _, column in ipairs(columns) do
+                if column.shown then first, last = first or column, column end
+            end
             for _, column in ipairs(columns) do
                 local button = column.button
                 button:SetShown(column.shown)
                 if column.shown then
                     local active = sortKey == column.key
                     button:ClearAllPoints()
-                    button:SetPoint("TOPLEFT", header, "TOPLEFT", column.x, 0)
-                    button:SetWidth(column.w)
+                    local left, right = column.x, column.x + column.w
+                    if native then
+                        left = column == first and 0 or column.x - GAP / 2
+                        right = column == last and header:GetWidth() or right + GAP / 2
+                    end
+                    button:SetPoint("TOPLEFT", header, "TOPLEFT", left, native and -3 or 0)
+                    button:SetWidth(math.max(1, right - left))
                     local tint = active and palette.select or palette.accent
+                    if native then tint = lib.Skin.Pack() and palette.text or { 1, 0.82, 0 } end
                     button.label:SetTextColor(tint[1], tint[2], tint[3])
                     button.label:ClearAllPoints()
                     local align = column.align or "left"
                     local room = active and 14 or 0
                     if align == "right" then
-                        button.label:SetPoint("RIGHT", button, "RIGHT", -room, 0)
+                        button.label:SetPoint("RIGHT", button, "RIGHT", column.x + column.w - right - room, 0)
                     else
-                        button.label:SetPoint("LEFT", button, "LEFT", 0, 0)
+                        button.label:SetPoint("LEFT", button, "LEFT", column.x - left, 0)
                     end
                     button.arrow:SetShown(active)
                     if active then
                         button.arrow:SetVertexColor(tint[1], tint[2], tint[3])
-                        button.arrow:SetRotation(descending and -math.pi / 2 or math.pi / 2)
+                        if native then
+                            if not lib.Skin.Pack() then button.arrow:SetVertexColor(1, 1, 1) else button.arrow:SetVertexColor(1, 0.82, 0) end
+                            button.arrow:SetRotation(descending and 0 or math.pi)
+                        else
+                            button.arrow:SetRotation(descending and -math.pi / 2 or math.pi / 2)
+                        end
                         button.arrow:ClearAllPoints()
                         button.arrow:SetPoint("LEFT", button.label, "RIGHT", 4, 0)
                     end
@@ -242,8 +265,14 @@ Toolkit.Define("Table", function(lib)
 
         local function styleRow(row, index)
             local select = T.Palette().select
-            row.hover:SetColorTexture(select[1], select[2], select[3], 0.14)
-            if def.zebra and index % 2 == 0 then
+            if native then
+                row.hover:SetAtlas("auctionhouse-ui-row-highlight")
+            else
+                row.hover:SetColorTexture(select[1], select[2], select[3], 0.14)
+            end
+            if native and def.zebra and index % 2 == 0 then
+                row.stripe:SetAtlas("auctionhouse-rowstripe-1")
+            elseif def.zebra and index % 2 == 0 then
                 row.stripe:SetColorTexture(1, 1, 1, 0.03)
             else
                 row.stripe:SetColorTexture(0, 0, 0, 0)
