@@ -355,6 +355,8 @@ function selection()
     return entry
 end
 
+local skip
+
 function updateBar()
     local entry = list.frame:IsShown() and selection() or nil
     bar:SetShown(entry ~= nil)
@@ -367,8 +369,25 @@ function updateBar()
     local ready, price, confirm = ns.Purchase.Ready(entry)
     local buying = ns.Purchase.IsBuying(entry)
     local text, enabled, raised = "Buy", ready, false
+    local over = false
+    if price and not buying then
+        over = price > ns.Purchase.Limit(entry)
+        if not over then
+            entry.over = nil
+        elseif not entry.over then
+            entry.over = price
+            lib.Fire("PURCHASE_NOTE", string.format("Skipped %s. The price is now %s.", entry.name,
+                Format.Money(price)), true)
+            -- not from inside a list refresh
+            C_Timer.After(0, function()
+                if selectedKey == entry.key then skip() end
+            end)
+        end
+    end
     if buying then
         text = "Buying"
+    elseif over then
+        text, enabled, raised = "Over limit", false, false
     elseif GetMoney() < (price or entry.price) then
         text, enabled = "Not enough", false
     elseif price and price > entry.price then
@@ -376,9 +395,9 @@ function updateBar()
     elseif confirm then
         text = "Confirm"
     end
-    if raised then
+    if raised or over then
         bar.price:SetText(string.format("|cffff7259Price went up|r from %s to %s",
-            Format.Money(entry.price), Format.Money(price)))
+            Format.Money(entry.listed or entry.price), Format.Money(price)))
     else
         bar.price:SetText(Format.Money(price or entry.price))
     end
@@ -398,7 +417,7 @@ local function selectEntry(entry, index)
     updateBar()
 end
 
-local function skip()
+function skip()
     local data = list:Data()
     if #data < 2 then return end
     selection()

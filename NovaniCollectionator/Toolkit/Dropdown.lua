@@ -217,7 +217,10 @@ Toolkit.Define("Dropdown", function(lib)
                 else
                     root:CreateRadio(option.text,
                         function() return opts.getValue() == option.value end,
-                        function() opts.setValue(option.value) end)
+                        function()
+                            opts.setValue(option.value)
+                            dropdown:Sync()
+                        end)
                 end
             end
         end)

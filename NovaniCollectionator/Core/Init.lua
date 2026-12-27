@@ -30,6 +30,7 @@ ns.DEFAULTS = {
         openOnAuctionHouse = false,
         autoScan = true,
         printPurchases = true,
+        priceLimit = 10, -- percent, -1 is off
         showMinimap = false,
     }),
 }

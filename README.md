@@ -30,7 +30,7 @@ Any equippable item whose appearance you have not collected. Each appearance is 
 2. Press **Buy** at the bottom. It lights up once the auction has been fetched. Stackable items take two presses: **Buy** for the price, then **Confirm**.
 3. The next item is selected for you. **Skip** moves on without buying.
 
-If the price has gone up, the old and new price are shown and the button reads **Buy for** the new price. Purchases can be printed to chat.
+If the price has gone up, the old and new price are shown and the button reads **Buy for** the new price. An item is skipped if its price has increased by more than the limit in the settings, or is above your maximum price. Purchases can be printed to chat.
 
 ---
 
@@ -58,6 +58,7 @@ The scan reads recipes, pets, mounts, toys and equipment only. It is saved, so t
 
 - Choose to open the Auction House on the Collections tab.
 - Choose whether purchases are printed to chat.
+- Set how far a price may rise before an item is skipped.
 - Change the font size and animation speed, or show a minimap button.
 
 The minimap button is off until you turn it on. Left-click it to show the Collections tab at the Auction House. Right-click it for the settings.

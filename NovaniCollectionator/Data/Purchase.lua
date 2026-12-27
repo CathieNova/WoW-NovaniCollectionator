@@ -7,6 +7,7 @@ ns.Purchase = Purchase
 
 local SEARCH_TIMEOUT, BUY_TIMEOUT, QUOTE_EXPIRY = 10, 5, 10
 local TICK, KEY_WAIT, READ_DELAY, RESEND_AFTER = 0.1, 1.5, 0.25, 0.4
+local LAST_WAIT = 3
 -- double clicks
 local AFTER_PURCHASE = 0.4
 -- older than ~10s gets no reply
@@ -53,7 +54,10 @@ local function expire(seconds, callback)
 end
 
 local function giveUp()
-    if current.phase == "searching" then missed[current.entry.itemId] = GetTime() end
+    if current.phase == "searching" then
+        missed[current.entry.itemId] = GetTime()
+        if current.check then note("No reply from the Auction House for " .. current.entry.name .. ".", true) end
+    end
     clear()
     changed()
 end
@@ -68,6 +72,16 @@ function Purchase.Cancel()
     changed()
 end
 
+-- highest price a purchase may go through at
+function Purchase.Limit(entry)
+    local limit = math.huge
+    local percent = lib.db.settings.priceLimit or 10
+    if percent >= 0 then limit = math.floor((entry.listed or entry.price) * (100 + percent) / 100) end
+    local maximum = lib.db.maxPrice[entry.category] or 0
+    if maximum > 0 then limit = math.min(limit, maximum) end
+    return limit
+end
+
 local function ready(price, auctionId)
     stopSearching()
     current.phase = "ready"
@@ -75,7 +89,10 @@ local function ready(price, auctionId)
     current.auctionId = auctionId
     if current.check then
         current.check = nil
-        ns.Listings.Reprice(current.entry, price)
+        if price <= Purchase.Limit(current.entry) then
+            current.entry.listed = current.entry.listed or current.entry.price
+            ns.Listings.Reprice(current.entry, price)
+        end
     end
     if auctionId then
         offers[current.entry.itemId] = { price = price, auctionId = auctionId, at = GetTime() }
@@ -127,6 +144,25 @@ local function queries(entry)
     return list
 end
 
+local function gone()
+    local entry, check = current.entry, current.check
+    current.check = nil
+    if check then
+        note(entry.name .. " is no longer listed.", true)
+        ns.Listings.Remove(entry)
+    end
+    giveUp()
+end
+
+-- every key form came back, none with a usable auction
+local function allAnswered()
+    if not C_AuctionHouse.HasSearchResults then return false end
+    for _, query in ipairs(current.queries) do
+        if not C_AuctionHouse.HasSearchResults(query.key) then return false end
+    end
+    return true
+end
+
 -- throttled queries just vanish
 local function drive()
     if not (current and current.phase == "searching") then
@@ -142,9 +178,15 @@ local function drive()
             ready(best.buyoutAmount, best.auctionID)
             return
         end
-        current.sentAt = now - RESEND_AFTER
+        if current.sends < #current.queries then current.sentAt = 0 end
     end
-    if current.sends >= #current.queries or (sent and now - current.sentAt < RESEND_AFTER) then return end
+    if current.sends >= #current.queries then
+        if now - current.sentAt >= LAST_WAIT then
+            if allAnswered() then gone() else giveUp() end
+        end
+        return
+    end
+    if sent and now - current.sentAt < RESEND_AFTER then return end
     if C_AuctionHouse.IsThrottledMessageSystemReady and not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
     local query = current.queries[current.sends + 1]
     if C_AuctionHouse.GetItemKeyInfo and not C_AuctionHouse.GetItemKeyInfo(query.key)
@@ -248,10 +290,11 @@ function Purchase.Click(entry, accepted)
         current = { entry = entry, phase = "ready", price = offer.price, auctionId = offer.auctionId }
     elseif not quoted(entry) then
         missed[entry.itemId] = nil
+        entry.over = nil
         lookUp(entry, true)
         return
     end
-    if current.price > math.max(entry.price, accepted or 0) then
+    if current.price > math.max(entry.price, accepted or 0) or current.price > Purchase.Limit(entry) then
         changed()
         return
     end
@@ -297,8 +340,7 @@ local function answered(itemKey)
         ready(best.buyoutAmount, best.auctionID)
     elseif current.sends >= #current.queries
         and (not C_AuctionHouse.HasFullItemSearchResults or C_AuctionHouse.HasFullItemSearchResults(itemKey)) then
-        if current.check then ns.Listings.Remove(current.entry) end
-        giveUp()
+        gone()
     end
 end
 
@@ -306,12 +348,12 @@ lib.RegisterEvent("ITEM_SEARCH_RESULTS_UPDATED", answered)
 lib.RegisterEvent("ITEM_SEARCH_RESULTS_ADDED", answered)
 
 lib.RegisterEvent("COMMODITY_PRICE_UPDATED", function(_, totalPrice)
-    if current and current.commodity and current.phase == "searching" then ready(totalPrice) end
+    if not (current and current.commodity) or current.phase == "buying" then return end
+    ready(totalPrice)
 end)
 lib.RegisterEvent("COMMODITY_PRICE_UNAVAILABLE", function()
     if not (current and current.commodity) then return end
-    if current.check then ns.Listings.Remove(current.entry) end
-    giveUp()
+    gone()
 end)
 
 local function lost()
